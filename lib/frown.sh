@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# frown: backup library. Functions only, no side effects on source.
-# The runner (bin/frown) sources this, then sources the profile.
+# frown: primitive library. Functions only, no side effects on source.
+# The runner (bin/frown) sources this, calls _fr_start, then sources the profile.
 
 log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
 die() { log "error: $*"; exit 1; }
@@ -35,7 +35,9 @@ _fr_unlock() {
     unset _FR_LOCK
 }
 
-init() {
+# _fr_start: runner-only lifecycle. Shell options, traps, whole-run lock.
+# bin/frown calls it before sourcing the profile; profiles never call it.
+_fr_start() {
     set -Eeuo pipefail
     trap '_fr_unlock' EXIT
     trap '_fr_unlock; exit 130' INT TERM

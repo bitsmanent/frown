@@ -1,11 +1,12 @@
 # sample profile: template exercising every primitive. It is documentation,
 # not a runnable profile: copy it under ~/.config/frown/profiles/, edit the
 # paths, then:
-#   frown run mine --dest /tmp/backup
+#   frown run mine
+# The runner takes the lock and enables strict mode; the profile only sets
+# its own variables and calls primitives.
 
-: "${DEST:?set DEST (or --dest PATH)}"
-init
-[ -d "$DEST" ] || die "missing destination: $DEST"
+: "${DEST:=/mnt/usb/backup}"   # env wins; edit this default
+[ -d "$DEST" ] || die "missing destination: $DEST (create it or edit DEST)"
 
 # additive copies: exact file, then the manual map
 copy "$HOME/.bashrc" "$DEST/home/bashrc"

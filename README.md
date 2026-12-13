@@ -9,20 +9,23 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
 ## Layout
 
     lib/frown.sh      library: functions only
-    bin/frown         orchestrator: list | run PROFILE [flags]; sources lib and profile
+    bin/frown         orchestrator: list | run PROFILE [flags]; sources lib,
+                      starts the run, sources profile
     plugins/          definition-only modules (require)
     samples/          documentation: profile template + .map, never auto-loaded
     test/smoke.sh     smoke test
 
-Your profiles are bash scripts sourced by the runner, never executed
+Your profiles are flat bash scripts sourced by the runner, never executed
 directly, and live under `~/.config/frown/profiles/` (or `$XDG_CONFIG_HOME`).
+The runner owns the lifecycle (strict mode, traps, whole-run lock); a
+profile sets its own variables and calls primitives at top level.
 
 ## Usage
 
     frown list
     frown run PROFILE [--force] [--strict] [--resume]
                       [--max-changes N] [--max-overwrites N]
-                      [--dest PATH] [--lock none|FILE] [--rsync-opts OPTS]
+                      [--lock none|FILE] [--rsync-opts OPTS]
 
 The distribution ships no runnable profiles, only samples to copy. Local
 profiles and plugins live under `~/.config/frown/` (or `$XDG_CONFIG_HOME`);
@@ -31,13 +34,12 @@ plugins shadow the distribution ones:
     mkdir -p ~/.config/frown/profiles
     cp samples/sample-profile.sh ~/.config/frown/profiles/mine.sh
     cp samples/sample.map ~/.config/frown/profiles/sample.map
-    $EDITOR ~/.config/frown/profiles/mine.sh   # paths and .map
-    frown run mine --dest /tmp/backup
+    $EDITOR ~/.config/frown/profiles/mine.sh   # paths, DEST and .map
+    DEST=/tmp/backup frown run mine            # env overrides the profile default
     FROWN_PROFILES=/my/profiles frown run mine
 
 ## Primitives
 
-    init                 shell options, traps, whole-run lock (FR_LOCK=none to disable)
     copy SRC DST         additive, never deletes. DST is always the exact target:
                          a directory source merges into DST (no implicit nesting)
     mirror SRC DST       content of SRC/ becomes content of DST/ (--delete)
@@ -47,17 +49,22 @@ plugins shadow the distribution ones:
     require NAME         loads NAME.sh from FROWN_PLUGINS (definitions only,
                          never operations)
 
+The runner calls `_fr_start` (shell options, traps, whole-run lock) before
+sourcing the profile; profiles never call it.
+
 ## Configuration
 
 FR_* variables are the contract; frown flags are sugar that export them.
-In profiles: `: "${FR_X:=default}"`. Point override with `FR_X=val mirror ...`
-(the scope lasts for that call only).
+Operation variables can be defaulted in profiles: `: "${FR_X:=default}"`.
+Runner variables (`FR_LOCK`, `FR_LOCK_WAIT`, `FR_PROFILE`, `FR_PROFILE_DIR`)
+are owned by the runner: set them with flags or the environment, not in a
+profile, because the lock is taken before the profile is sourced. Point
+override with `FR_X=val mirror ...` (the scope lasts for that call only).
 
-    DEST               run destination
     FR_PROFILE         set by the runner; keys the default lock (one per profile)
     FR_PROFILE_DIR     set by the runner; directory the profile was loaded from
-    FR_LOCK            none | auto (default) | whole-run lock path
-    FR_LOCK_WAIT       seconds to wait on the lock (default 10)
+    FR_LOCK            runner-level: none | auto (default) | whole-run lock path
+    FR_LOCK_WAIT       runner-level: seconds to wait on the lock (default 10)
     FR_FORCE           bypass thresholds
     FR_MAX_CHANGES     change threshold for mirror (default 1000)
     FR_MAX_OVERWRITES  overwrite threshold for copy (default 100)
@@ -70,6 +77,9 @@ In profiles: `: "${FR_X:=default}"`. Point override with `FR_X=val mirror ...`
     FROWN_PROFILES     colon-separated profile search path
                        (default ~/.config/frown/profiles)
 
+`DEST` is not a runner variable: it is a profile/environment convention.
+The sample sets `: "${DEST:=...}"`, so the environment wins.
+
 Search paths resolve like PATH: the first existing match wins. Plugins
 under `~/.config/frown/plugins` shadow the same-named distribution ones;
 profiles come only from `FROWN_PROFILES`. `run` logs the resolved path and
@@ -81,7 +91,7 @@ Distribution files are read-only by design: local overrides go to
 
 Path and destination:
 
-1. One `DEST` per run (convention); primitives work on subdirectories.
+1. One destination per run (convention); primitives work on subdirectories.
 2. `DST` is always the exact target: no trailing-slash semantics, no
    `--relative` by default.
 3. `copy` of a directory = content merge; `copy` of a file = exact path;
@@ -94,8 +104,8 @@ Destructiveness:
    `capture` = none.
 6. The check is pre-flight on the dry-run: when it triggers, nothing has
    been written. `FR_FORCE` is the only bypass.
-7. No sentinel/marker/manifest: a missing or empty `DEST` on `mirror`
-   proceeds with a log; protection from a "wrong DEST" is the threshold.
+7. No sentinel/marker/manifest: a missing or empty destination on `mirror`
+   proceeds with a log; protection from a "wrong destination" is the threshold.
 8. Anti-mixing = convention "one subdirectory, one owner (mirror XOR
    capture)" + threshold as the safety net. No static profile analysis.
 
@@ -107,30 +117,33 @@ Execution:
     command line, but in `.pgpass`/env (profile policy).
 11. rsync: exit 0 and 24 = ok (24 with a warning); anything else is fatal;
     `FR_STRICT` makes 24 fatal too.
-12. `set -Eeuo pipefail` only in `init`, never on source of the library.
+12. `set -Eeuo pipefail` only in `_fr_start` (runner), never on source of
+    the library.
 
 Structure:
 
 13. `require` loads definition-only modules; profiles never source the
-    library themselves: the runner sources lib and profile.
+    library themselves: the runner sources lib, starts the run, then
+    sources the profile.
 14. Multiple profiles = sequential processes (`frown run a && frown run b`);
     if they share a lock, children start with `FR_LOCK=none`.
 15. Core/module boundary: anything naming a tool, a service or a DB goes to
     a module; generic filesystem/command things stay in the core. Modules
     stay generic: the specifics of the moment (DB lists, container names,
     paths) live in profiles.
-16. Whole-run lock in `init`, keyed on the profile name (`FR_PROFILE`, set
-    by the runner); race-free removal via double open + inode comparison
-    (every acquirer retries on mismatch). A residue after SIGKILL is
-    harmless: the next run removes it.
+16. Whole-run lock in `_fr_start` (runner), keyed on the profile name
+    (`FR_PROFILE`, set by the runner); race-free removal via double open +
+    inode comparison (every acquirer retries on mismatch). A residue after
+    SIGKILL is harmless: the next run removes it.
 17. `FR_*` is the environment contract; CLI flags = sugar; point override
     with `FR_X=val function` (scoped in bash); profiles use
-    `: "${FR_X:=default}"`.
+    `: "${FR_X:=default}"` for operation variables. Runner variables stay
+    runner-level.
 
 Context:
 
 18. Bash 4.1+, Linux, GNU coreutils/rsync/flock. No Windows.
-19. Testing: `frown run PROFILE --dest /tmp/backup`; profiles are sourced by
+19. Testing: `DEST=/tmp/backup frown run PROFILE`; profiles are sourced by
     the runner.
 20. Redirections on `exec`-without-command are permanent for the shell:
     never attach `2>/dev/null` to a fd-opening `exec` (it would silence
@@ -138,6 +151,11 @@ Context:
 
 ## Profile conventions
 
+- Profiles are flat: variables, then primitive calls. The runner sources
+  the file after `_fr_start`; there is no entrypoint function to define.
+- `DEST` is your convention, not a runner variable: set a default in the
+  profile (`: "${DEST:=...}"`) or export it in the environment. The runner
+  never reads, checks or creates it.
 - One subdirectory, one owner: for each target tree decide whether it is
   a `mirror` (the source owns the content) or a landing area for `copy`
   and `capture`. Mixing them on the same path is the one real hazard:
@@ -170,11 +188,12 @@ same one-primitive pattern fits sqlite, redis, mysql dumps.
 
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (40 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (41 checks, PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
 whole-run lock with race-free removal, `require`, the search-path
 resolution (first match wins, list dedup, samples never listed), and the
-runner (bin/frown: list/run/flags/exit codes, also through a symlink).
+runner (bin/frown: list/run/flags/exit codes, runner-owned lifecycle,
+`--dest` removal, also through a symlink).
 `FR_RESUME` and `FR_RSYNC_OPTS` are untested paths.
 
 `samples/sample-profile.sh` + `samples/sample.map` are documentation, not
@@ -189,7 +208,7 @@ machine specifics, to recreate:
   itself is generic: DB list and prefix belong in the profile.
 - Dated `capture` outputs accumulate by design: retention is profile
   policy (a hook), not implemented.
-- Cron needs no external `flock`: the whole-run lock is in `init`.
+- Cron needs no external `flock`: the whole-run lock is in `_fr_start`.
 - After any change: `bash test/smoke.sh`.
 
 ## Rejected alternatives
@@ -204,6 +223,12 @@ Decided during design; do not reopen without a new requirement:
 - Docker plugin / `dcapture`: the `PREFIX` argument of `dump_pg` covers
   host, container and ssh.
 - `--relative` (rsync -R): surprising destinations; targets stay explicit.
+- Callback profiles (`profile_main`) or lifecycle markers in the profile
+  (`init`, `start_commands`): mixing execution models leaves two ways to
+  run operations, and enforcing one requires a runtime guard. Profiles
+  stay flat; the runner owns the lifecycle.
+- `--dest` flag: `DEST` belongs to the profile/environment; the runner
+  stays stateless about destinations.
 - Creating symlinks at backup time: links are a restore concern.
 - `prune` retention helper: `capture` outputs are generated artifacts, not
   source content; whether to keep history (dated names, accumulate) or not

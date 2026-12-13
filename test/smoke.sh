@@ -67,33 +67,33 @@ fails 'FR_MAX_OVERWRITES=1 copy "$T/ow" "$DEST/ow"' "overwrite threshold"
 works 'FR_FORCE=1 copy "$T/ow" "$DEST/ow"' "overwrites: --force"
 
 # lock: second run refused, no residue left behind
-( init; sleep 2 ) &
+( _fr_start; sleep 2 ) &
 pid=$!
 sleep 0.2
-fails 'FR_LOCK_WAIT=1 init' "lock: second run refused"
+fails 'FR_LOCK_WAIT=1 _fr_start' "lock: second run refused"
 wait "$pid"
 not_has "${XDG_RUNTIME_DIR:-/run/user/$UID}/frown.smoke.sh.lock" "lock: removed"
 
 # require + definition-only module
 works 'require pg; declare -F dump_pg >/dev/null' "require pg"
 
-# stderr survives init (redirections on exec are permanent)
-if { init; log "stderr-ok"; } 2>&1 | grep -q 'stderr-ok'; then
-    ok "init: stderr intact"
+# stderr survives _fr_start (redirections on exec are permanent)
+if { _fr_start; log "stderr-ok"; } 2>&1 | grep -q 'stderr-ok'; then
+    ok "_fr_start: stderr intact"
 else
-    bad "init: stderr suppressed"
+    bad "_fr_start: stderr suppressed"
 fi
 
 # runner: list, run, flags, exit codes (bin/frown in a subprocess)
 B="$here/bin/frown"
 R=$T/rp; mkdir -p "$R"
-printf 'init\nmirror "$RUNNER_SRC" "$DEST/rtree"\n' > "$R/mirror.sh"
+printf 'mirror "$RUNNER_SRC" "$DEST/rtree"\n' > "$R/mirror.sh"
 works "FROWN_PROFILES=$R $B list | grep -q '^mirror$'" "runner: list"
 
 # invocation through a symlink resolves the real tree (default profiles)
 ln -sf "$B" "$T/frown-link"
 mkdir -p "$T/xdg/frown/profiles"
-printf 'init\n' > "$T/xdg/frown/profiles/viasymlink.sh"
+printf ':\n' > "$T/xdg/frown/profiles/viasymlink.sh"
 works "env -u FROWN_LIB -u FROWN_PROFILES XDG_CONFIG_HOME=$T/xdg $T/frown-link list | grep -q '^viasymlink$'" \
     "runner: via symlink"
 
@@ -106,9 +106,9 @@ fi
 
 # search path: first match wins, shadowed name listed once
 mkdir -p "$T/lp" "$T/lp2" "$T/lplug" "$T/ld"
-printf 'init\ncapture "$DEST/marker.txt" "echo local"\n' > "$T/lp/mine.sh"
-printf 'init\ncapture "$DEST/marker.txt" "echo shadowed"\n' > "$T/lp2/mine.sh"
-works "FROWN_PROFILES='$T/lp:$T/lp2' $B run mine --dest $T/ld" \
+printf 'capture "$DEST/marker.txt" "echo local"\n' > "$T/lp/mine.sh"
+printf 'capture "$DEST/marker.txt" "echo shadowed"\n' > "$T/lp2/mine.sh"
+works "FROWN_PROFILES='$T/lp:$T/lp2' DEST=$T/ld $B run mine" \
     "search path: first profile wins"
 has "$T/ld/marker.txt" "search path: local effect"
 [ "$(cat "$T/ld/marker.txt")" = local ] && ok "search path: shadowed profile not run" \
@@ -122,20 +122,21 @@ works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require testplug; dump_test; [ 
 works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require pg; dump_pg; [ -n \"\${PG_LOCAL:-}\" ] )" \
     "search path: local plugin shadows distro"
 mkdir -p "$T/rsrc"; echo a > "$T/rsrc/a"
-works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest" "runner: run"
+works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc DEST=$T/rdest $B run mirror" "runner: run"
 has "$T/rdest/rtree/a" "runner: run effect"
 # flag plumbing: --max-changes trips the pre-flight, --force bypasses it
 for i in 1 2 3 4 5; do touch "$T/rdest/rtree/$i"; done
 echo b > "$T/rsrc/b"
-fails "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest --max-changes 2" \
+fails "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc DEST=$T/rdest $B run mirror --max-changes 2" \
     "runner: --max-changes"
 [ "$(cat "$T/rdest/rtree/a")" = a ] && ok "runner: threshold nothing written" \
     || bad "runner: threshold modified"
-works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest --force" \
+works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc DEST=$T/rdest $B run mirror --force" \
     "runner: --force"
 not_has "$T/rdest/rtree/1" "runner: --force applied --delete"
-fails "$B run nosuch --dest $T/rdest" "runner: unknown profile"
+fails "$B run nosuch" "runner: unknown profile"
 fails "$B run mirror --bogus" "runner: unknown option"
+fails "$B run mirror --dest $T/x" "runner: --dest removed"
 fails "$B" "runner: usage on no arguments"
 
 if [ $fail -eq 0 ]; then echo "SMOKE: PASS"; else echo "SMOKE: FAIL"; exit 1; fi

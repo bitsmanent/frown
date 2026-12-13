@@ -10,7 +10,7 @@ usage() {
 usage: frown list
        frown run PROFILE [--force] [--strict] [--resume]
                          [--max-changes N] [--max-overwrites N]
-                         [--dest PATH] [--lock none|FILE] [--rsync-opts OPTS]
+                         [--lock none|FILE] [--rsync-opts OPTS]
 EOF
     exit 2
 }
@@ -30,7 +30,6 @@ while [ $# -gt 0 ]; do
         --resume)         export FR_RESUME=1 ;;
         --max-changes)    export FR_MAX_CHANGES=$2; shift ;;
         --max-overwrites) export FR_MAX_OVERWRITES=$2; shift ;;
-        --dest)           export DEST=$2; shift ;;
         --lock)           export FR_LOCK=$2; shift ;;
         --rsync-opts)     export FR_RSYNC_OPTS=$2; shift ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
@@ -38,7 +37,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# profiles are data for the runner: they are sourced, never executed directly
+# profiles are sourced by the runner, never executed directly
 export FR_PROFILE=$profile
 . "$FROWN_LIB"
 case $cmd in
@@ -47,4 +46,5 @@ esac
 pfile=$(_fr_pick "$FROWN_PROFILES" "$profile" .sh) || die "profile not found: $profile"
 export FR_PROFILE_DIR=${pfile%/*}
 log "profile: $pfile"
-. "$pfile"
+_fr_start
+. "$pfile" || die "profile failed: $pfile"
