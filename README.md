@@ -184,6 +184,11 @@ Decided during design; do not reopen without a new requirement:
   host, container and ssh.
 - `--relative` (rsync -R): surprising destinations; targets stay explicit.
 - Creating symlinks at backup time: links are a restore concern.
+- `prune` retention helper: `capture` outputs are generated artifacts, not
+  source content; whether to keep history (dated names, accumulate) or not
+  (fixed name, last-only) and when to clean up is profile policy — the
+  user composes it (`ls | tail | xargs rm`, find, or an external rotator).
+  Never a second destructive primitive in the core.
 - Primitives in a `base.sh` plugin: the core is the always-loaded
   vocabulary; if it ever exceeds ~300 lines, split *files* (runtime +
   stdlib, both auto-sourced by the runner), never plugins.
