@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-root=$(cd "$(dirname "$0")/.." && pwd)
+root=$(cd "$(dirname "$(readlink -f -- "$0")")/.." && pwd)
 export FROWN_LIB=${FROWN_LIB:-$root/lib/frown.sh}
 export FROWN_PLUGINS=${FROWN_PLUGINS:-$root/plugins}
 export FROWN_PROFILES=${FROWN_PROFILES:-$root/profiles}

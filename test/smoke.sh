@@ -90,6 +90,10 @@ B="$here/bin/frown"
 R=$T/rp; mkdir -p "$R"
 printf 'init\nmirror "$RUNNER_SRC" "$DEST/rtree"\n' > "$R/mirror.sh"
 works "FROWN_PROFILES=$R $B list | grep -q '^mirror$'" "runner: list"
+
+# invocation through a symlink resolves the real tree (default profiles)
+ln -sf "$B" "$T/frown-link"
+works "$T/frown-link list | grep -q '^example$'" "runner: via symlink"
 mkdir -p "$T/rsrc"; echo a > "$T/rsrc/a"
 works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest" "runner: run"
 has "$T/rdest/rtree/a" "runner: run effect"
