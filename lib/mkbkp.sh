@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# mkbkp: backup library. Functions only, no side effects on source.
+# The runner (bin/mkbkp) sources this, then sources the profile.
+
+log() { printf '%s %s\n' "$(date +%H:%M:%S)" "$*" >&2; }
+die() { log "error: $*"; exit 1; }
+
+# Whole-run lock. To remove the file race-free, every acquirer reopens the
+# path after flock and compares inodes: on mismatch the inode is an orphan
+# (replaced by a holder that exited) and we retry.
+# NOTE: no 2>/dev/null on the exec below: redirections on exec-without-command
+# are permanent for the shell and would silence stderr for the whole run.
+_mk_lock() {
+    local f=$1 fd2
+    while :; do
+        exec {_MK_FD}>>"$f" || die "cannot open lock: $f"
+        flock -w "${MK_LOCK_WAIT:-10}" "$_MK_FD" || die "lock busy: $f"
+        if exec {fd2}<"$f"; then
+            if [ "$(stat -Lc '%d:%i' "/proc/self/fd/$_MK_FD")" = \
+                 "$(stat -Lc '%d:%i' "/proc/self/fd/$fd2")" ]; then
+                exec {fd2}<&-
+                _MK_LOCK=$f
+                return 0
+            fi
+            exec {fd2}<&-
+        fi
+        exec {_MK_FD}>&-
+    done
+}
+
+_mk_unlock() {
+    [ -n "${_MK_LOCK:-}" ] || return 0
+    rm -f -- "$_MK_LOCK" || :    # holders only: nobody can have taken the path
+    exec {_MK_FD}>&-
+    unset _MK_LOCK
+}
+
+init() {
+    set -Eeuo pipefail
+    trap '_mk_unlock' EXIT
+    trap '_mk_unlock; exit 130' INT TERM
+    case ${MK_LOCK:-auto} in
+        none) ;;
+        auto) _mk_lock "${XDG_RUNTIME_DIR:-/run/user/$UID}/mkbkp.${MK_PROFILE:-${0##*/}}.lock" ;;
+        *)    _mk_lock "$MK_LOCK" ;;
+    esac
+}
+
+require() {
+    local f="${MKBKP_PLUGINS:-$HOME/.config/mkbkp/plugins}/$1.sh"
+    [ -r "$f" ] || die "module not found: $1"
+    . "$f"
+}
+
+# copy SRC DST: DST is always the exact target; a directory source merges
+# into DST (content merge), never implicit nesting.
+copy() {
+    local src=${1%/} dst=${2%/}
+    [ -e "$src" ] || die "missing source: $1"
+    if [ -d "$src" ]; then
+        _mk_rsync copy "$src/" "$dst"
+    else
+        [ ! -d "$dst" ] || die "copy: $dst is a directory, give the target file"
+        _mk_rsync copy "$src" "$dst"
+    fi
+}
+
+# mirror SRC DST: the content of SRC/ becomes the content of DST/ (--delete).
+mirror() {
+    [ -d "$1" ] || die "mirror: not a directory: $1"
+    _mk_rsync mirror "${1%/}/" "${2%/}"
+}
+
+# capture DST CMD: stdout of CMD -> DST via temp + mv (atomic). CMD is
+# evaluated with eval in the current shell: it sees module functions.
+capture() {
+    local dst=$1 cmd=$2 rc=0 tmp
+    tmp=${dst}.tmp.$$
+    log "capture $dst <- $cmd"
+    eval "$cmd" >"$tmp" || rc=$?
+    if [ "$rc" -ne 0 ]; then
+        rm -f -- "$tmp"
+        die "command failed (exit $rc): $cmd"
+    fi
+    mv -f -- "$tmp" "$dst"
+}
+
+# copy_map FILE ROOT: manual .map, lines "source<TAB>relative-path" (# comments).
+copy_map() {
+    local file=$1 root=${2%/} src dst
+    while IFS=$'\t' read -r src dst || [ -n "$src" ]; do
+        case $src in ''|'#'*) continue ;; esac
+        [ -n "$dst" ] || die "$file: missing destination for: $src"
+        src=${src/#\~/$HOME}
+        copy "$src" "$root/$dst"
+    done <"$file"
+}
+
+# _mk_rsync MODE SRC DST: the only place that invokes rsync. Dry-run +
+# pre-flight threshold: if the guard aborts, nothing has been touched.
+_mk_rsync() {
+    local mode=$1 src=$2 dst=$3 out n d rc
+    local -a f=(-a)
+    [ -n "${MK_RESUME:-}" ] && f+=(--partial --append-verify)
+    [ "$mode" = mirror ] && f+=(--delete)
+    [ -n "${MK_RSYNC_OPTS:-}" ] && f+=($MK_RSYNC_OPTS)   # word splitting wanted
+    mkdir -p -- "$(dirname -- "$dst")"   # parents are harmless; rsync needs them
+
+    out=$(rsync "${f[@]}" --dry-run --itemize-changes -- "$src" "$dst") \
+        || die "dry-run failed: $src -> $dst"
+    if [ "$mode" = mirror ]; then
+        n=$(_mk_count_changes "$out")
+    else
+        n=$(_mk_count_overwrites "$out")
+    fi
+    _mk_guard "$mode" "$n" "$dst" \
+        || die "$n pending changes on $dst: nothing written (use --force)"
+
+    [ "$mode" = mirror ] && d=" (--delete)" || d=""
+    log "$mode: $src -> $dst$d"
+    if ! rsync "${f[@]}" -- "$src" "$dst"; then
+        rc=$?
+        if [ "$rc" -eq 24 ] && [ -z "${MK_STRICT:-}" ]; then
+            log "rsync: some files vanished during transfer, continuing"
+        else
+            die "rsync failed (exit $rc): $src -> $dst"
+        fi
+    fi
+}
+
+# _mk_guard MODE N DST: fails if N exceeds the MODE threshold. Missing or
+# empty destination on mirror: nothing to lose, proceed.
+_mk_guard() {
+    local mode=$1 n=$2 dst=$3 max
+    [ "$n" -eq 0 ] && return 0
+    [ -n "${MK_FORCE:-}" ] && return 0
+    if [ "$mode" = mirror ]; then
+        if [ -z "$(ls -A -- "$dst" 2>/dev/null)" ]; then
+            log "warning: empty destination $dst, proceeding"
+            return 0
+        fi
+        max=${MK_MAX_CHANGES:-1000}
+    else
+        max=${MK_MAX_OVERWRITES:-100}
+    fi
+    [ "$n" -gt "$max" ] || return 0
+    log "$n pending changes on $dst (> $max)"
+    return 1
+}
+
+# _mk_count_changes OUT: all changes (files, symlinks, hardlinks, deletions).
+_mk_count_changes() { awk '/^([<>]f|cL|h)/ || /^\*deleting/ {n++} END {print n+0}' <<<"$1"; }
+
+# _mk_count_overwrites OUT: existing files rewritten (new ones are all '+').
+_mk_count_overwrites() { awk '/^>f/ && !/\+\+\+\+\+\+\+\+\+/ {n++} END {print n+0}' <<<"$1"; }

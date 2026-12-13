@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+export MKBKP_LIB=${MKBKP_LIB:-$root/lib/mkbkp.sh}
+export MKBKP_PLUGINS=${MKBKP_PLUGINS:-$root/plugins}
+export MKBKP_PROFILES=${MKBKP_PROFILES:-$root/profiles}
+
+usage() {
+    cat >&2 <<'EOF'
+usage: mkbkp list
+       mkbkp run PROFILE [--force] [--strict] [--resume]
+                         [--max-changes N] [--max-overwrites N]
+                         [--dest PATH] [--lock none|FILE] [--rsync-opts OPTS]
+EOF
+    exit 2
+}
+[ $# -ge 1 ] || usage
+cmd=$1; shift
+case $cmd in
+    list) for f in "$MKBKP_PROFILES"/*.sh; do [ -f "$f" ] && basename "$f" .sh; done; exit 0 ;;
+    run)  ;;
+    *)    usage ;;
+esac
+[ $# -ge 1 ] || usage
+profile=$1; shift
+while [ $# -gt 0 ]; do
+    case $1 in
+        --force)          export MK_FORCE=1 ;;
+        --strict)         export MK_STRICT=1 ;;
+        --resume)         export MK_RESUME=1 ;;
+        --max-changes)    export MK_MAX_CHANGES=$2; shift ;;
+        --max-overwrites) export MK_MAX_OVERWRITES=$2; shift ;;
+        --dest)           export DEST=$2; shift ;;
+        --lock)           export MK_LOCK=$2; shift ;;
+        --rsync-opts)     export MK_RSYNC_OPTS=$2; shift ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+    shift
+done
+
+# profiles are data for the runner: they are sourced, never executed directly
+export MK_PROFILE=$profile
+. "$MKBKP_LIB"
+[ -r "$MKBKP_PROFILES/$profile.sh" ] || die "profile not found: $profile"
+. "$MKBKP_PROFILES/$profile.sh"
