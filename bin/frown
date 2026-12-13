@@ -2,8 +2,8 @@
 set -u
 root=$(cd "$(dirname "$(readlink -f -- "$0")")/.." && pwd)
 export FROWN_LIB=${FROWN_LIB:-$root/lib/frown.sh}
-export FROWN_PLUGINS=${FROWN_PLUGINS:-$root/plugins}
-export FROWN_PROFILES=${FROWN_PROFILES:-$root/profiles}
+export FROWN_PLUGINS=${FROWN_PLUGINS:-${XDG_CONFIG_HOME:-$HOME/.config}/frown/plugins:$root/plugins}
+export FROWN_PROFILES=${FROWN_PROFILES:-${XDG_CONFIG_HOME:-$HOME/.config}/frown/profiles:$root/profiles}
 
 usage() {
     cat >&2 <<'EOF'
@@ -17,12 +17,12 @@ EOF
 [ $# -ge 1 ] || usage
 cmd=$1; shift
 case $cmd in
-    list) for f in "$FROWN_PROFILES"/*.sh; do [ -f "$f" ] && basename "$f" .sh; done; exit 0 ;;
-    run)  ;;
-    *)    usage ;;
+    list|run) ;;
+    *)        usage ;;
 esac
-[ $# -ge 1 ] || usage
-profile=$1; shift
+[ $# -ge 1 ] || case $cmd in run) usage ;; esac
+profile=${1:-}
+[ $# -ge 1 ] && shift
 while [ $# -gt 0 ]; do
     case $1 in
         --force)          export FR_FORCE=1 ;;
@@ -41,5 +41,10 @@ done
 # profiles are data for the runner: they are sourced, never executed directly
 export FR_PROFILE=$profile
 . "$FROWN_LIB"
-[ -r "$FROWN_PROFILES/$profile.sh" ] || die "profile not found: $profile"
-. "$FROWN_PROFILES/$profile.sh"
+case $cmd in
+    list) list_profiles "$FROWN_PROFILES"; exit 0 ;;
+esac
+pfile=$(_fr_pick "$FROWN_PROFILES" "$profile" .sh) || die "profile not found: $profile"
+export FR_PROFILE_DIR=${pfile%/*}
+log "profile: $pfile"
+. "$pfile"

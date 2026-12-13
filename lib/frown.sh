@@ -47,10 +47,41 @@ init() {
 }
 
 require() {
-    local f="$FROWN_PLUGINS/$1.sh"
     [ -n "${FROWN_PLUGINS:-}" ] || die "FROWN_PLUGINS is not set"
-    [ -r "$f" ] || die "module not found: $1"
+    local f
+    f=$(_fr_pick "$FROWN_PLUGINS" "$1" .sh) || die "module not found: $1"
     . "$f"
+}
+
+# _fr_pick DIRLIST NAME EXT: first existing DIR/NAME.EXT in a colon-separated
+# list; the first match wins, so a user directory shadows the distribution.
+_fr_pick() {
+    local d p
+    local -a dirs
+    IFS=: read -ra dirs <<<"$1"
+    for d in ${dirs[@]+"${dirs[@]}"}; do
+        [ -n "$d" ] || continue
+        p=$d/$2$3
+        [ -f "$p" ] && { printf '%s\n' "$p"; return 0; }
+    done
+    return 1
+}
+
+# list_profiles DIRLIST: effective view of the profiles, first match wins:
+# a shadowed name is not listed.
+list_profiles() {
+    local d f b
+    local -A seen=()
+    local -a dirs
+    IFS=: read -ra dirs <<<"$1"
+    for d in ${dirs[@]+"${dirs[@]}"}; do
+        { [ -n "$d" ] && [ -d "$d" ]; } || continue
+        for f in "$d"/*.sh; do
+            [ -f "$f" ] || continue
+            b=${f##*/}; b=${b%.sh}
+            [ -n "${seen[$b]:-}" ] || { seen[$b]=1; printf '%s\n' "$b"; }
+        done
+    done
 }
 
 # copy SRC DST: DST is always the exact target; a directory source merges

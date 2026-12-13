@@ -1,5 +1,5 @@
 # example profile: template exercising every primitive. Edit the paths, run:
-#   mkbkp run example --dest /tmp/backup
+#   frown run example --dest /tmp/backup
 
 : "${DEST:?set DEST (or --dest PATH)}"
 init
@@ -7,7 +7,7 @@ init
 
 # additive copies: exact file, then the manual map
 copy "$HOME/.bashrc" "$DEST/home/bashrc"
-copy_map "${MAP:-$MKBKP_PROFILES/example.map}" "$DEST"
+copy_map "${MAP:-$FR_PROFILE_DIR/example.map}" "$DEST"
 
 # command output, dated by design (retention is your policy)
 capture "$DEST/info.$(date +%F).txt" 'uname -a'

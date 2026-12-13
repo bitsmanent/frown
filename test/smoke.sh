@@ -94,6 +94,22 @@ works "FROWN_PROFILES=$R $B list | grep -q '^mirror$'" "runner: list"
 # invocation through a symlink resolves the real tree (default profiles)
 ln -sf "$B" "$T/frown-link"
 works "$T/frown-link list | grep -q '^example$'" "runner: via symlink"
+
+# search path: local dirs shadow the distribution (first match wins)
+mkdir -p "$T/lp" "$T/lplug" "$T/ld"
+printf 'init\ncapture "$DEST/marker.txt" "echo local"\n' > "$T/lp/example.sh"
+works "FROWN_PROFILES='$T/lp:$here/profiles' $B run example --dest $T/ld" \
+    "search path: local profile wins"
+has "$T/ld/marker.txt" "search path: local effect"
+not_has "$T/ld/home/bashrc" "search path: distro not run"
+n=$(FROWN_PROFILES="$T/lp:$here/profiles" "$B" list)
+[ "$n" = example ] && ok "list: shadowed name shown once" || bad "list: dedup ($n)"
+printf 'dump_test() { TEST_LOCAL=1; }\n' > "$T/lplug/testplug.sh"
+printf 'dump_pg() { PG_LOCAL=1; }\n' > "$T/lplug/pg.sh"
+works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require testplug; dump_test; [ -n \"\${TEST_LOCAL:-}\" ] )" \
+    "search path: local-only plugin"
+works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require pg; dump_pg; [ -n \"\${PG_LOCAL:-}\" ] )" \
+    "search path: local plugin shadows distro"
 mkdir -p "$T/rsrc"; echo a > "$T/rsrc/a"
 works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest" "runner: run"
 has "$T/rdest/rtree/a" "runner: run effect"

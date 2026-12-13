@@ -22,8 +22,9 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
                       [--max-changes N] [--max-overwrites N]
                       [--dest PATH] [--lock none|FILE] [--rsync-opts OPTS]
 
-Profiles are data for the runner: they are sourced, not executed. Paths are
-overridable by environment:
+Profiles are data for the runner: they are sourced, not executed. Local
+profiles and plugins live under `~/.config/frown/` (or `$XDG_CONFIG_HOME`)
+and shadow the distribution ones:
 
     frown run example --dest /tmp/prova
     FROWN_PROFILES=/my/profiles frown run mine
@@ -37,7 +38,8 @@ overridable by environment:
     capture DST CMD      stdout of CMD -> DST (temp + atomic mv). CMD is evaluated
                          with eval in the current shell: it sees module functions
     copy_map FILE ROOT   manual .map: lines "source<TAB>relative-path" (# comments)
-    require NAME         loads plugins/NAME.sh (definitions only, never operations)
+    require NAME         loads NAME.sh from FROWN_PLUGINS (definitions only,
+                         never operations)
 
 ## Configuration
 
@@ -47,6 +49,7 @@ In profiles: `: "${FR_X:=default}"`. Point override with `FR_X=val mirror ...`
 
     DEST               run destination
     FR_PROFILE         set by the runner; keys the default lock (one per profile)
+    FR_PROFILE_DIR     set by the runner; directory the profile was loaded from
     FR_LOCK            none | auto (default) | whole-run lock path
     FR_LOCK_WAIT       seconds to wait on the lock (default 10)
     FR_FORCE           bypass thresholds
@@ -56,8 +59,16 @@ In profiles: `: "${FR_X:=default}"`. Point override with `FR_X=val mirror ...`
     FR_STRICT          rsync exit 24 becomes a fatal error
     FR_RSYNC_OPTS      extra rsync options (e.g. '-X -A', '--no-whole-file')
     FROWN_LIB          library path
-    FROWN_PLUGINS      modules directory
-    FROWN_PROFILES     profiles directory
+    FROWN_PLUGINS      colon-separated module search path
+                       (default ~/.config/frown/plugins:$distro)
+    FROWN_PROFILES     colon-separated profile search path
+                       (default ~/.config/frown/profiles:$distro)
+
+Search paths resolve like PATH: the first existing match wins, so a local
+file shadows the same-named distribution file; `run` logs the resolved
+path and `list` shows the effective view (a shadowed name appears once).
+Distribution files are read-only by design: local overrides go to
+`~/.config/frown/{profiles,plugins}`, never into the install tree.
 
 ## Rules
 
@@ -152,11 +163,12 @@ same one-primitive pattern fits sqlite, redis, mysql dumps.
 
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (32 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (39 checks, PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
-whole-run lock with race-free removal, `require`, and the runner
-(bin/frown: list/run/flags/exit codes). `FR_RESUME` and `FR_RSYNC_OPTS`
-are untested paths.
+whole-run lock with race-free removal, `require`, the search-path
+resolution (local shadows distribution, list dedup), and the runner
+(bin/frown: list/run/flags/exit codes, also through a symlink).
+`FR_RESUME` and `FR_RSYNC_OPTS` are untested paths.
 
 `profiles/example.sh` + `example.map` are templates, not this machine's
 backup. Write your own profile from the example before first real use;
