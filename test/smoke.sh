@@ -6,7 +6,6 @@ T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
 export FROWN_LIB="$here/lib/frown.sh"
 export FROWN_PLUGINS="$here/plugins"
-export FROWN_PROFILES="$here/profiles"
 . "$FROWN_LIB"
 
 fail=0
@@ -93,17 +92,29 @@ works "FROWN_PROFILES=$R $B list | grep -q '^mirror$'" "runner: list"
 
 # invocation through a symlink resolves the real tree (default profiles)
 ln -sf "$B" "$T/frown-link"
-works "$T/frown-link list | grep -q '^example$'" "runner: via symlink"
+mkdir -p "$T/xdg/frown/profiles"
+printf 'init\n' > "$T/xdg/frown/profiles/viasymlink.sh"
+works "env -u FROWN_LIB -u FROWN_PROFILES XDG_CONFIG_HOME=$T/xdg $T/frown-link list | grep -q '^viasymlink$'" \
+    "runner: via symlink"
 
-# search path: local dirs shadow the distribution (first match wins)
-mkdir -p "$T/lp" "$T/lplug" "$T/ld"
-printf 'init\ncapture "$DEST/marker.txt" "echo local"\n' > "$T/lp/example.sh"
-works "FROWN_PROFILES='$T/lp:$here/profiles' $B run example --dest $T/ld" \
-    "search path: local profile wins"
+# samples are documentation, never listed as profiles
+if env -u FROWN_PROFILES XDG_CONFIG_HOME="$T/xdg" "$B" list | grep -q sample-profile; then
+    bad "samples: listed as profiles"
+else
+    ok "samples: not listed as profiles"
+fi
+
+# search path: first match wins, shadowed name listed once
+mkdir -p "$T/lp" "$T/lp2" "$T/lplug" "$T/ld"
+printf 'init\ncapture "$DEST/marker.txt" "echo local"\n' > "$T/lp/mine.sh"
+printf 'init\ncapture "$DEST/marker.txt" "echo shadowed"\n' > "$T/lp2/mine.sh"
+works "FROWN_PROFILES='$T/lp:$T/lp2' $B run mine --dest $T/ld" \
+    "search path: first profile wins"
 has "$T/ld/marker.txt" "search path: local effect"
-not_has "$T/ld/home/bashrc" "search path: distro not run"
-n=$(FROWN_PROFILES="$T/lp:$here/profiles" "$B" list)
-[ "$n" = example ] && ok "list: shadowed name shown once" || bad "list: dedup ($n)"
+[ "$(cat "$T/ld/marker.txt")" = local ] && ok "search path: shadowed profile not run" \
+    || bad "search path: shadowed profile ran"
+n=$(FROWN_PROFILES="$T/lp:$T/lp2" "$B" list)
+[ "$n" = mine ] && ok "list: shadowed name shown once" || bad "list: dedup ($n)"
 printf 'dump_test() { TEST_LOCAL=1; }\n' > "$T/lplug/testplug.sh"
 printf 'dump_pg() { PG_LOCAL=1; }\n' > "$T/lplug/pg.sh"
 works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require testplug; dump_test; [ -n \"\${TEST_LOCAL:-}\" ] )" \

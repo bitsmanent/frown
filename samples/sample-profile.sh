@@ -1,5 +1,7 @@
-# example profile: template exercising every primitive. Edit the paths, run:
-#   frown run example --dest /tmp/backup
+# sample profile: template exercising every primitive. It is documentation,
+# not a runnable profile: copy it under ~/.config/frown/profiles/, edit the
+# paths, then:
+#   frown run mine --dest /tmp/backup
 
 : "${DEST:?set DEST (or --dest PATH)}"
 init
@@ -7,7 +9,7 @@ init
 
 # additive copies: exact file, then the manual map
 copy "$HOME/.bashrc" "$DEST/home/bashrc"
-copy_map "${MAP:-$FR_PROFILE_DIR/example.map}" "$DEST"
+copy_map "${MAP:-$FR_PROFILE_DIR/sample.map}" "$DEST"
 
 # command output, dated by design (retention is your policy)
 capture "$DEST/info.$(date +%F).txt" 'uname -a'

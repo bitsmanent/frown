@@ -3,7 +3,7 @@ set -u
 root=$(cd "$(dirname "$(readlink -f -- "$0")")/.." && pwd)
 export FROWN_LIB=${FROWN_LIB:-$root/lib/frown.sh}
 export FROWN_PLUGINS=${FROWN_PLUGINS:-${XDG_CONFIG_HOME:-$HOME/.config}/frown/plugins:$root/plugins}
-export FROWN_PROFILES=${FROWN_PROFILES:-${XDG_CONFIG_HOME:-$HOME/.config}/frown/profiles:$root/profiles}
+export FROWN_PROFILES=${FROWN_PROFILES:-${XDG_CONFIG_HOME:-$HOME/.config}/frown/profiles}
 
 usage() {
     cat >&2 <<'EOF'

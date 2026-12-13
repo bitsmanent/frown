@@ -11,9 +11,11 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
     lib/frown.sh      library: functions only
     bin/frown         orchestrator: list | run PROFILE [flags]; sources lib and profile
     plugins/          definition-only modules (require)
-    profiles/         the profiles: the "config file" is a bash script sourced
-                      by the runner, never executed directly
+    samples/          documentation: profile template + .map, never auto-loaded
     test/smoke.sh     smoke test
+
+Your profiles are bash scripts sourced by the runner, never executed
+directly, and live under `~/.config/frown/profiles/` (or `$XDG_CONFIG_HOME`).
 
 ## Usage
 
@@ -22,11 +24,15 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
                       [--max-changes N] [--max-overwrites N]
                       [--dest PATH] [--lock none|FILE] [--rsync-opts OPTS]
 
-Profiles are data for the runner: they are sourced, not executed. Local
-profiles and plugins live under `~/.config/frown/` (or `$XDG_CONFIG_HOME`)
-and shadow the distribution ones:
+The distribution ships no runnable profiles, only samples to copy. Local
+profiles and plugins live under `~/.config/frown/` (or `$XDG_CONFIG_HOME`);
+plugins shadow the distribution ones:
 
-    frown run example --dest /tmp/prova
+    mkdir -p ~/.config/frown/profiles
+    cp samples/sample-profile.sh ~/.config/frown/profiles/mine.sh
+    cp samples/sample.map ~/.config/frown/profiles/sample.map
+    $EDITOR ~/.config/frown/profiles/mine.sh   # paths and .map
+    frown run mine --dest /tmp/backup
     FROWN_PROFILES=/my/profiles frown run mine
 
 ## Primitives
@@ -62,11 +68,12 @@ In profiles: `: "${FR_X:=default}"`. Point override with `FR_X=val mirror ...`
     FROWN_PLUGINS      colon-separated module search path
                        (default ~/.config/frown/plugins:$distro)
     FROWN_PROFILES     colon-separated profile search path
-                       (default ~/.config/frown/profiles:$distro)
+                       (default ~/.config/frown/profiles)
 
-Search paths resolve like PATH: the first existing match wins, so a local
-file shadows the same-named distribution file; `run` logs the resolved
-path and `list` shows the effective view (a shadowed name appears once).
+Search paths resolve like PATH: the first existing match wins. Plugins
+under `~/.config/frown/plugins` shadow the same-named distribution ones;
+profiles come only from `FROWN_PROFILES`. `run` logs the resolved path and
+`list` shows the effective view (a shadowed name appears once).
 Distribution files are read-only by design: local overrides go to
 `~/.config/frown/{profiles,plugins}`, never into the install tree.
 
@@ -123,7 +130,7 @@ Structure:
 Context:
 
 18. Bash 4.1+, Linux, GNU coreutils/rsync/flock. No Windows.
-19. Testing: `frown run PROFILE --dest /tmp/prova`; profiles are sourced by
+19. Testing: `frown run PROFILE --dest /tmp/backup`; profiles are sourced by
     the runner.
 20. Redirections on `exec`-without-command are permanent for the shell:
     never attach `2>/dev/null` to a fd-opening `exec` (it would silence
@@ -163,16 +170,18 @@ same one-primitive pattern fits sqlite, redis, mysql dumps.
 
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (39 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (40 checks, PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
 whole-run lock with race-free removal, `require`, the search-path
-resolution (local shadows distribution, list dedup), and the runner
-(bin/frown: list/run/flags/exit codes, also through a symlink).
+resolution (first match wins, list dedup, samples never listed), and the
+runner (bin/frown: list/run/flags/exit codes, also through a symlink).
 `FR_RESUME` and `FR_RSYNC_OPTS` are untested paths.
 
-`profiles/example.sh` + `example.map` are templates, not this machine's
-backup. Write your own profile from the example before first real use;
-the original profiles carried these machine specifics, to recreate:
+`samples/sample-profile.sh` + `samples/sample.map` are documentation, not
+runnable profiles: copy them under `~/.config/frown/profiles/` before use.
+They are templates, not this machine's backup. Write your own profile from
+the sample before first real use; the original profiles carried these
+machine specifics, to recreate:
 
 - USB mount `/mnt/usb`; trees `$HOME/Documenti`, `$HOME/Foto`.
 - Postgres: DB `immich` via `docker exec -u postgres immich_postgres`;
