@@ -6,12 +6,6 @@ is composition: commands or plugins in profiles.
 
 Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
 
-## Origin
-
-This project was designed and implemented with LLM-assisted programming:
-an AI coding agent wrote the code and documentation under human direction
-and review.
-
 ## Layout
 
     lib/frown.sh      library: functions only
@@ -219,3 +213,9 @@ Decided during design; do not reopen without a new requirement:
 - Primitives in a `base.sh` plugin: the core is the always-loaded
   vocabulary; if it ever exceeds ~300 lines, split *files* (runtime +
   stdlib, both auto-sourced by the runner), never plugins.
+
+## Origin
+
+This project was designed and implemented with LLM-assisted programming:
+an AI coding agent wrote the code and documentation under human direction
+and review.
