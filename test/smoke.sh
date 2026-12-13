@@ -4,10 +4,10 @@ set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 T=$(mktemp -d)
 trap 'rm -rf "$T"' EXIT
-export MKBKP_LIB="$here/lib/mkbkp.sh"
-export MKBKP_PLUGINS="$here/plugins"
-export MKBKP_PROFILES="$here/profiles"
-. "$MKBKP_LIB"
+export FROWN_LIB="$here/lib/frown.sh"
+export FROWN_PLUGINS="$here/plugins"
+export FROWN_PROFILES="$here/profiles"
+. "$FROWN_LIB"
 
 fail=0
 ok()   { echo "ok: $*"; }
@@ -55,25 +55,25 @@ fails 'mirror "$T/missing" "$DEST/mirror"' "mirror: missing source"
 # mirror threshold: dry-run aborts without touching anything
 mkdir -p "$DEST/thr"; echo old > "$DEST/thr/old"
 mkdir -p "$T/big"; touch "$T/big"/{1..5}
-fails 'MK_MAX_CHANGES=2 mirror "$T/big" "$DEST/thr"' "mirror threshold"
+fails 'FR_MAX_CHANGES=2 mirror "$T/big" "$DEST/thr"' "mirror threshold"
 [ "$(cat "$DEST/thr/old")" = old ] && ok "threshold: destination intact" || bad "threshold: modified"
 [ -z "$(find "$DEST/thr" -name '[1-5]')" ] && ok "threshold: nothing written" || bad "threshold: files written"
-works 'MK_FORCE=1 MK_MAX_CHANGES=2 mirror "$T/big" "$DEST/thr"' "threshold: --force"
+works 'FR_FORCE=1 FR_MAX_CHANGES=2 mirror "$T/big" "$DEST/thr"' "threshold: --force"
 
 # copy threshold: overwrites only
 mkdir -p "$T/ow" "$DEST/ow"
 for i in 1 2 3; do echo new$i > "$T/ow/f$i"; echo orig$i > "$DEST/ow/f$i"; done
-fails 'MK_MAX_OVERWRITES=1 copy "$T/ow" "$DEST/ow"' "overwrite threshold"
+fails 'FR_MAX_OVERWRITES=1 copy "$T/ow" "$DEST/ow"' "overwrite threshold"
 [ "$(cat "$DEST/ow/f1")" = orig1 ] && ok "overwrites: untouched" || bad "overwrites: modified"
-works 'MK_FORCE=1 copy "$T/ow" "$DEST/ow"' "overwrites: --force"
+works 'FR_FORCE=1 copy "$T/ow" "$DEST/ow"' "overwrites: --force"
 
 # lock: second run refused, no residue left behind
 ( init; sleep 2 ) &
 pid=$!
 sleep 0.2
-fails 'MK_LOCK_WAIT=1 init' "lock: second run refused"
+fails 'FR_LOCK_WAIT=1 init' "lock: second run refused"
 wait "$pid"
-not_has "${XDG_RUNTIME_DIR:-/run/user/$UID}/mkbkp.smoke.sh.lock" "lock: removed"
+not_has "${XDG_RUNTIME_DIR:-/run/user/$UID}/frown.smoke.sh.lock" "lock: removed"
 
 # require + definition-only module
 works 'require pg; declare -F dump_pg >/dev/null' "require pg"
@@ -84,5 +84,27 @@ if { init; log "stderr-ok"; } 2>&1 | grep -q 'stderr-ok'; then
 else
     bad "init: stderr suppressed"
 fi
+
+# runner: list, run, flags, exit codes (bin/frown in a subprocess)
+B="$here/bin/frown"
+R=$T/rp; mkdir -p "$R"
+printf 'init\nmirror "$RUNNER_SRC" "$DEST/rtree"\n' > "$R/mirror.sh"
+works "FROWN_PROFILES=$R $B list | grep -q '^mirror$'" "runner: list"
+mkdir -p "$T/rsrc"; echo a > "$T/rsrc/a"
+works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest" "runner: run"
+has "$T/rdest/rtree/a" "runner: run effect"
+# flag plumbing: --max-changes trips the pre-flight, --force bypasses it
+for i in 1 2 3 4 5; do touch "$T/rdest/rtree/$i"; done
+echo b > "$T/rsrc/b"
+fails "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest --max-changes 2" \
+    "runner: --max-changes"
+[ "$(cat "$T/rdest/rtree/a")" = a ] && ok "runner: threshold nothing written" \
+    || bad "runner: threshold modified"
+works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc $B run mirror --dest $T/rdest --force" \
+    "runner: --force"
+not_has "$T/rdest/rtree/1" "runner: --force applied --delete"
+fails "$B run nosuch --dest $T/rdest" "runner: unknown profile"
+fails "$B run mirror --bogus" "runner: unknown option"
+fails "$B" "runner: usage on no arguments"
 
 if [ $fail -eq 0 ]; then echo "SMOKE: PASS"; else echo "SMOKE: FAIL"; exit 1; fi

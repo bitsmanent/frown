@@ -1,4 +1,4 @@
-# mkbkp
+# frown
 
 Minimal backup: materialize files, trees and command output under a
 destination `DEST`. Everything else (upload, encryption, retention, restore)
@@ -8,8 +8,8 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
 
 ## Layout
 
-    lib/mkbkp.sh      library: functions only
-    bin/mkbkp         orchestrator: list | run PROFILE [flags]; sources lib and profile
+    lib/frown.sh      library: functions only
+    bin/frown         orchestrator: list | run PROFILE [flags]; sources lib and profile
     plugins/          definition-only modules (require)
     profiles/         the profiles: the "config file" is a bash script sourced
                       by the runner, never executed directly
@@ -17,20 +17,20 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
 
 ## Usage
 
-    mkbkp list
-    mkbkp run PROFILE [--force] [--strict] [--resume]
+    frown list
+    frown run PROFILE [--force] [--strict] [--resume]
                       [--max-changes N] [--max-overwrites N]
                       [--dest PATH] [--lock none|FILE] [--rsync-opts OPTS]
 
 Profiles are data for the runner: they are sourced, not executed. Paths are
 overridable by environment:
 
-    mkbkp run example --dest /tmp/prova
-    MKBKP_PROFILES=/my/profiles mkbkp run mine
+    frown run example --dest /tmp/prova
+    FROWN_PROFILES=/my/profiles frown run mine
 
 ## Primitives
 
-    init                 shell options, traps, whole-run lock (MK_LOCK=none to disable)
+    init                 shell options, traps, whole-run lock (FR_LOCK=none to disable)
     copy SRC DST         additive, never deletes. DST is always the exact target:
                          a directory source merges into DST (no implicit nesting)
     mirror SRC DST       content of SRC/ becomes content of DST/ (--delete)
@@ -41,23 +41,23 @@ overridable by environment:
 
 ## Configuration
 
-MK_* variables are the contract; mkbkp flags are sugar that export them.
-In profiles: `: "${MK_X:=default}"`. Point override with `MK_X=val mirror ...`
+FR_* variables are the contract; frown flags are sugar that export them.
+In profiles: `: "${FR_X:=default}"`. Point override with `FR_X=val mirror ...`
 (the scope lasts for that call only).
 
     DEST               run destination
-    MK_PROFILE         set by the runner; keys the default lock (one per profile)
-    MK_LOCK            none | auto (default) | whole-run lock path
-    MK_LOCK_WAIT       seconds to wait on the lock (default 10)
-    MK_FORCE           bypass thresholds
-    MK_MAX_CHANGES     change threshold for mirror (default 1000)
-    MK_MAX_OVERWRITES  overwrite threshold for copy (default 100)
-    MK_RESUME          --partial --append-verify on rsync
-    MK_STRICT          rsync exit 24 becomes a fatal error
-    MK_RSYNC_OPTS      extra rsync options (e.g. '-X -A', '--no-whole-file')
-    MKBKP_LIB          library path
-    MKBKP_PLUGINS      modules directory
-    MKBKP_PROFILES     profiles directory
+    FR_PROFILE         set by the runner; keys the default lock (one per profile)
+    FR_LOCK            none | auto (default) | whole-run lock path
+    FR_LOCK_WAIT       seconds to wait on the lock (default 10)
+    FR_FORCE           bypass thresholds
+    FR_MAX_CHANGES     change threshold for mirror (default 1000)
+    FR_MAX_OVERWRITES  overwrite threshold for copy (default 100)
+    FR_RESUME          --partial --append-verify on rsync
+    FR_STRICT          rsync exit 24 becomes a fatal error
+    FR_RSYNC_OPTS      extra rsync options (e.g. '-X -A', '--no-whole-file')
+    FROWN_LIB          library path
+    FROWN_PLUGINS      modules directory
+    FROWN_PROFILES     profiles directory
 
 ## Rules
 
@@ -75,7 +75,7 @@ Destructiveness:
 5. Thresholds: `mirror` = all changes; `copy` = overwrites only;
    `capture` = none.
 6. The check is pre-flight on the dry-run: when it triggers, nothing has
-   been written. `MK_FORCE` is the only bypass.
+   been written. `FR_FORCE` is the only bypass.
 7. No sentinel/marker/manifest: a missing or empty `DEST` on `mirror`
    proceeds with a log; protection from a "wrong DEST" is the threshold.
 8. Anti-mixing = convention "one subdirectory, one owner (mirror XOR
@@ -88,35 +88,48 @@ Execution:
 10. The `capture` command is logged in full: secrets do not belong on the
     command line, but in `.pgpass`/env (profile policy).
 11. rsync: exit 0 and 24 = ok (24 with a warning); anything else is fatal;
-    `MK_STRICT` makes 24 fatal too.
+    `FR_STRICT` makes 24 fatal too.
 12. `set -Eeuo pipefail` only in `init`, never on source of the library.
 
 Structure:
 
 13. `require` loads definition-only modules; profiles never source the
     library themselves: the runner sources lib and profile.
-14. Multiple profiles = sequential processes (`mkbkp run a && mkbkp run b`);
-    if they share a lock, children start with `MK_LOCK=none`.
+14. Multiple profiles = sequential processes (`frown run a && frown run b`);
+    if they share a lock, children start with `FR_LOCK=none`.
 15. Core/module boundary: anything naming a tool, a service or a DB goes to
     a module; generic filesystem/command things stay in the core. Modules
     stay generic: the specifics of the moment (DB lists, container names,
     paths) live in profiles.
-16. Whole-run lock in `init`, keyed on the profile name (`MK_PROFILE`, set
+16. Whole-run lock in `init`, keyed on the profile name (`FR_PROFILE`, set
     by the runner); race-free removal via double open + inode comparison
     (every acquirer retries on mismatch). A residue after SIGKILL is
     harmless: the next run removes it.
-17. `MK_*` is the environment contract; CLI flags = sugar; point override
-    with `MK_X=val function` (scoped in bash); profiles use
-    `: "${MK_X:=default}"`.
+17. `FR_*` is the environment contract; CLI flags = sugar; point override
+    with `FR_X=val function` (scoped in bash); profiles use
+    `: "${FR_X:=default}"`.
 
 Context:
 
 18. Bash 4.1+, Linux, GNU coreutils/rsync/flock. No Windows.
-19. Testing: `mkbkp run PROFILE --dest /tmp/prova`; profiles are sourced by
+19. Testing: `frown run PROFILE --dest /tmp/prova`; profiles are sourced by
     the runner.
 20. Redirections on `exec`-without-command are permanent for the shell:
     never attach `2>/dev/null` to a fd-opening `exec` (it would silence
     stderr for the whole run).
+
+## Profile conventions
+
+- One subdirectory, one owner: for each target tree decide whether it is
+  a `mirror` (the source owns the content) or a landing area for `copy`
+  and `capture`. Mixing them on the same path is the one real hazard:
+  the next `mirror --delete` erases what the additive primitives wrote.
+  The threshold is the safety net, not a substitute for the convention.
+- Dated `capture` outputs land in their own subdirectory and accumulate;
+  retention is profile policy.
+- Keep operations inside the primitives: a bare rsync/tar in a profile
+  bypasses the dry-run thresholds and the logging.
+- Scope a one-off setting to a single call: `FR_MAX_CHANGES=5 mirror ...`.
 
 ## Symlinks
 
@@ -139,23 +152,20 @@ same one-primitive pattern fits sqlite, redis, mysql dumps.
 
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (22 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (32 checks, PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
-whole-run lock with race-free removal, and `require`. The runner
-(bin/mkbkp: list/run/flags/exit codes) is not covered by the smoke test;
-`MK_RESUME` and `MK_RSYNC_OPTS` are untested paths.
+whole-run lock with race-free removal, `require`, and the runner
+(bin/frown: list/run/flags/exit codes). `FR_RESUME` and `FR_RSYNC_OPTS`
+are untested paths.
 
 `profiles/example.sh` + `example.map` are templates, not this machine's
 backup. Write your own profile from the example before first real use;
 the original profiles carried these machine specifics, to recreate:
 
 - USB mount `/mnt/usb`; trees `$HOME/Documenti`, `$HOME/Foto`.
-- Postgres: DB `immich` via `docker exec -u postgres immich_postgres`
-  (verify container name and user).
-- SQLite dumps (filebrowser, calibre-web) are not implemented yet: same
-  pattern as `pg.sh` — `dump_sqlite DST SRC` running
-  `sqlite3 "$SRC" ".backup OUT"` into a temp file + `mv`; never `cp` a live
-  database file.
+- Postgres: DB `immich` via `docker exec -u postgres immich_postgres`;
+  `pg_dump` is already present in the container (verified). The plugin
+  itself is generic: DB list and prefix belong in the profile.
 - Dated `capture` outputs accumulate by design: retention is profile
   policy (a hook), not implemented.
 - Cron needs no external `flock`: the whole-run lock is in `init`.
