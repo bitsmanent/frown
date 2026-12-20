@@ -107,8 +107,10 @@ mirror() {
 
 # capture DST CMD: stdout of CMD -> DST via temp + mv (atomic). CMD is
 # evaluated with eval in the current shell: it sees module functions.
+# Missing parents of DST are created.
 capture() {
     local dst=$1 cmd=$2 rc=0 tmp
+    mkdir -p -- "$(dirname -- "$dst")"
     tmp=${dst}.tmp.$$
     log "capture $dst <- $cmd"
     eval "$cmd" >"$tmp" || rc=$?

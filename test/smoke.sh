@@ -35,6 +35,8 @@ capture "$DEST/cmd.txt" 'echo c'
 [ -z "$(find "$DEST" -name '*.tmp.*')" ] && ok "capture leaves no temp" || bad "capture: temp left"
 fails 'capture "$DEST/bad.txt" "false"' "capture: failed command"
 not_has "$(find "$DEST" -name 'bad.txt.tmp.*' | head -1)" "failed capture: temp cleaned"
+capture "$DEST/new/sub/cmd.txt" 'echo n'
+[ "$(cat "$DEST/new/sub/cmd.txt")" = n ] && ok "capture creates parents" || bad "capture: parents"
 
 # copy_map
 printf '%s\t%s\n' "$T/d/sub/b" home/sub/b > "$T/t.map"

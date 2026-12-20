@@ -43,8 +43,9 @@ plugins shadow the distribution ones:
     copy SRC DST         additive, never deletes. DST is always the exact target:
                          a directory source merges into DST (no implicit nesting)
     mirror SRC DST       content of SRC/ becomes content of DST/ (--delete)
-    capture DST CMD      stdout of CMD -> DST (temp + atomic mv). CMD is evaluated
-                         with eval in the current shell: it sees module functions
+    capture DST CMD      stdout of CMD -> DST (temp + atomic mv; missing parents
+                         created). CMD is evaluated with eval in the current
+                         shell: it sees module functions
     copy_map FILE ROOT   manual .map: lines "source<TAB>relative-path" (# comments)
     require NAME         loads NAME.sh from FROWN_PLUGINS (definitions only,
                          never operations)
@@ -93,7 +94,8 @@ Path and destination:
 
 1. One destination per run (convention); primitives work on subdirectories.
 2. `DST` is always the exact target: no trailing-slash semantics, no
-   `--relative` by default.
+   `--relative` by default. Missing parents of `DST` are created by the
+   primitives, not by profiles.
 3. `copy` of a directory = content merge; `copy` of a file = exact path;
    file -> existing directory = error (no implicit nesting).
 
@@ -102,8 +104,9 @@ Destructiveness:
 4. Only `mirror` uses `--delete`; `copy` and `capture` never delete.
 5. Thresholds: `mirror` = all changes; `copy` = overwrites only;
    `capture` = none.
-6. The check is pre-flight on the dry-run: when it triggers, nothing has
-   been written. `FR_FORCE` is the only bypass.
+6. The check is pre-flight on the dry-run: when it triggers, no existing
+   file is touched (parent directories newly created for `DST` may remain).
+   `FR_FORCE` is the only bypass.
 7. No sentinel/marker/manifest: a missing or empty destination on `mirror`
    proceeds with a log; protection from a "wrong destination" is the threshold.
 8. Anti-mixing = convention "one subdirectory, one owner (mirror XOR
@@ -188,7 +191,7 @@ same one-primitive pattern fits sqlite, redis, mysql dumps.
 
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (41 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (42 checks, PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
 whole-run lock with race-free removal, `require`, the search-path
 resolution (first match wins, list dedup, samples never listed), and the
