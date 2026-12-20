@@ -43,9 +43,11 @@ plugins shadow the distribution ones:
     copy SRC DST         additive, never deletes. DST is always the exact target:
                          a directory source merges into DST (no implicit nesting)
     mirror SRC DST       content of SRC/ becomes content of DST/ (--delete)
-    capture DST CMD      stdout of CMD -> DST (temp + atomic mv; missing parents
-                         created). CMD is evaluated with eval in the current
-                         shell: it sees module functions
+    capture DST CMD...   stdout of the command -> DST (temp + atomic mv;
+                         missing parents created). One CMD argument is eval'd
+                         in the current shell (shell syntax, module functions);
+                         several arguments run directly as argv, word
+                         boundaries intact: capture "$dst" pg_dump -Fc -d "$db"
     copy_map FILE ROOT   manual .map: lines "source<TAB>relative-path" (# comments)
     require NAME         loads NAME.sh from FROWN_PLUGINS (definitions only,
                          never operations)
@@ -114,8 +116,9 @@ Destructiveness:
 
 Execution:
 
-9. `capture` evaluates with `eval` in the current shell and writes via
-   temp+rename; stdout is data, stderr is log.
+9. `capture` writes via temp+rename; stdout is data, stderr is log. A single
+   CMD is evaluated with `eval` in the current shell; several arguments run
+   as argv without eval (no re-splitting, quoting preserved).
 10. The `capture` command is logged in full: secrets do not belong on the
     command line, but in `.pgpass`/env (profile policy).
 11. rsync: exit 0 and 24 = ok (24 with a warning); anything else is fatal;
@@ -191,7 +194,7 @@ same one-primitive pattern fits sqlite, redis, mysql dumps.
 
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (42 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (47 checks, PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
 whole-run lock with race-free removal, `require`, the search-path
 resolution (first match wins, list dedup, samples never listed), and the

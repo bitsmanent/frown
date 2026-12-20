@@ -105,18 +105,32 @@ mirror() {
     _fr_rsync mirror "${1%/}/" "${2%/}"
 }
 
-# capture DST CMD: stdout of CMD -> DST via temp + mv (atomic). CMD is
-# evaluated with eval in the current shell: it sees module functions.
+# capture DST CMD...: stdout of the command -> DST via temp + mv (atomic).
+# A single CMD argument is evaluated with eval in the current shell (shell
+# syntax, module functions); several arguments are executed directly as argv,
+# preserving word boundaries: capture "$dst" pg_dump -Fc -d "$db".
 # Missing parents of DST are created.
 capture() {
-    local dst=$1 cmd=$2 rc=0 tmp
+    [ $# -ge 2 ] || die "usage: capture DST CMD..."
+    local dst=$1 rc=0 tmp what
+    shift
     mkdir -p -- "$(dirname -- "$dst")"
     tmp=${dst}.tmp.$$
-    log "capture $dst <- $cmd"
-    eval "$cmd" >"$tmp" || rc=$?
+    if [ $# -eq 1 ]; then
+        what=$1
+    else
+        what=$(printf '%q ' "$@")
+        what=${what% }
+    fi
+    log "capture $dst <- $what"
+    if [ $# -eq 1 ]; then
+        eval "$1" >"$tmp" || rc=$?
+    else
+        "$@" >"$tmp" || rc=$?
+    fi
     if [ "$rc" -ne 0 ]; then
         rm -f -- "$tmp"
-        die "command failed (exit $rc): $cmd"
+        die "command failed (exit $rc): $what"
     fi
     mv -f -- "$tmp" "$dst"
 }

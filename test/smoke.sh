@@ -29,7 +29,8 @@ copy "$T/d" "$DEST/dir"
 has "$DEST/dir/sub/b" "copy dir merge"
 fails 'copy "$T/a.txt" "$DEST/dir"' "copy file->existing dir"
 
-# capture: data on stdout, no temp left, failed command cleaned up
+# capture: data on stdout, no temp left, failed command cleaned up;
+# shell-string and argv forms
 capture "$DEST/cmd.txt" 'echo c'
 [ "$(cat "$DEST/cmd.txt")" = c ] && ok capture || bad capture
 [ -z "$(find "$DEST" -name '*.tmp.*')" ] && ok "capture leaves no temp" || bad "capture: temp left"
@@ -37,6 +38,15 @@ fails 'capture "$DEST/bad.txt" "false"' "capture: failed command"
 not_has "$(find "$DEST" -name 'bad.txt.tmp.*' | head -1)" "failed capture: temp cleaned"
 capture "$DEST/new/sub/cmd.txt" 'echo n'
 [ "$(cat "$DEST/new/sub/cmd.txt")" = n ] && ok "capture creates parents" || bad "capture: parents"
+
+# capture argv form: no eval, word boundaries preserved
+capture "$DEST/argv.txt" printf '%s\n' 'a b' 'c d'
+[ "$(cat "$DEST/argv.txt")" = "$(printf 'a b\nc d')" ] && ok "capture argv" || bad "capture argv"
+capture "$DEST/pipe.txt" 'printf x | tr x y'
+[ "$(cat "$DEST/pipe.txt")" = y ] && ok "capture shell string" || bad "capture shell string"
+fails 'capture "$DEST/argvbad.txt" false extra' "capture argv: failed command"
+not_has "$(find "$DEST" -name 'argvbad.txt.tmp.*' | head -1)" "capture argv: temp cleaned"
+fails 'capture "$DEST/usage.txt"' "capture: missing command"
 
 # copy_map
 printf '%s\t%s\n' "$T/d/sub/b" home/sub/b > "$T/t.map"
