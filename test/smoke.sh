@@ -86,8 +86,40 @@ fails 'FR_LOCK_WAIT=1 _fr_start' "lock: second run refused"
 wait "$pid"
 not_has "${XDG_RUNTIME_DIR:-/run/user/$UID}/frown.smoke.sh.lock" "lock: removed"
 
-# require + definition-only module
-works 'require pg; declare -F dump_pg >/dev/null' "require pg"
+# use + definition-only module, idempotence, validation
+works 'use pg; declare -F dump_pg >/dev/null' "use pg"
+works 'use pg; use pg; declare -F dump_pg >/dev/null' "use idempotent"
+fails 'use nosuchplugin' "use: missing plugin"
+fails 'use ../evil' "use: invalid name"
+
+# docker plugin: fake sudo/docker in PATH; invalid container rejected before sudo
+mkdir -p "$T/fakebin"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$T/fakebin/docker"
+cat > "$T/fakebin/sudo" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "$T/sudo.log"
+EOF
+chmod +x "$T/fakebin/docker" "$T/fakebin/sudo"
+works "export PATH='$T/fakebin':\$PATH; use docker; docker_stop immich_server" \
+    "docker plugin: stop"
+if grep -qxF -- "-n $T/fakebin/docker stop immich_server" "$T/sudo.log"; then
+    ok "docker plugin: stop invokes docker"
+else
+    bad "docker plugin: stop argv"
+fi
+: > "$T/sudo.log"
+works "export PATH='$T/fakebin':\$PATH; use docker; docker_start immich_server" \
+    "docker plugin: start"
+if grep -qxF -- "-n $T/fakebin/docker start immich_server" "$T/sudo.log"; then
+    ok "docker plugin: start invokes docker"
+else
+    bad "docker plugin: start argv"
+fi
+: > "$T/sudo.log"
+fails "export PATH='$T/fakebin':\$PATH; use docker; docker_stop bad/name" \
+    "docker plugin: invalid container"
+[ ! -s "$T/sudo.log" ] && ok "docker plugin: invalid not invoked" \
+    || bad "docker plugin: invalid invoked docker"
 
 # stderr survives _fr_start (redirections on exec are permanent)
 if { _fr_start; log "stderr-ok"; } 2>&1 | grep -q 'stderr-ok'; then
@@ -129,9 +161,9 @@ n=$(FROWN_PROFILES="$T/lp:$T/lp2" "$B" list)
 [ "$n" = mine ] && ok "list: shadowed name shown once" || bad "list: dedup ($n)"
 printf 'dump_test() { TEST_LOCAL=1; }\n' > "$T/lplug/testplug.sh"
 printf 'dump_pg() { PG_LOCAL=1; }\n' > "$T/lplug/pg.sh"
-works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require testplug; dump_test; [ -n \"\${TEST_LOCAL:-}\" ] )" \
+works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; use testplug; dump_test; [ -n \"\${TEST_LOCAL:-}\" ] )" \
     "search path: local-only plugin"
-works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; require pg; dump_pg; [ -n \"\${PG_LOCAL:-}\" ] )" \
+works "( FROWN_PLUGINS='$T/lplug:$here/plugins'; use pg; dump_pg; [ -n \"\${PG_LOCAL:-}\" ] )" \
     "search path: local plugin shadows distro"
 mkdir -p "$T/rsrc"; echo a > "$T/rsrc/a"
 works "FROWN_PROFILES=$R RUNNER_SRC=$T/rsrc DEST=$T/rdest $B run mirror" "runner: run"

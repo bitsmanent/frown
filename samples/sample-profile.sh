@@ -21,9 +21,18 @@ mirror "$HOME/documents" "$DEST/documents"
 # postgres via the pg plugin, opt-in with PG_DB.
 # PREFIX: "" (local) | "docker exec -u postgres CONTAINER" | "ssh host"
 if [ -n "${PG_DB:-}" ]; then
-    require pg
+    use pg
     dump_pg "$DEST/db/$PG_DB.dump" "$PG_DB" "${PG_PREFIX:-}"
 fi
+
+# privileged container control via the docker plugin (opt-in; see README
+# "Privileges"). Stop before the backup and start after it in a real profile;
+# the container list and ordering belong here, not in the plugin.
+# if [ -n "${IMMICH_CONTAINERS:-}" ]; then
+#     use docker
+#     for c in $IMMICH_CONTAINERS; do docker_stop "$c"; done
+#     for c in $IMMICH_CONTAINERS; do docker_start "$c"; done
+# fi
 
 # composition: archive and upload only when the tools are present
 if command -v zstd >/dev/null && command -v mega-put >/dev/null; then

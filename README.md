@@ -11,7 +11,8 @@ Bash 4.1+, Linux, GNU coreutils, rsync, flock. One profile per run.
     lib/frown.sh      library: functions only
     bin/frown         orchestrator: list | run PROFILE [flags]; sources lib,
                       starts the run, sources profile
-    plugins/          definition-only modules (require)
+    plugins/          definition-only modules (use)
+    plugins/docker.sh docker_stop/docker_start (sudoers policy, see Privileges)
     samples/          documentation: profile template + .map, never auto-loaded
     test/smoke.sh     smoke test
 
@@ -49,8 +50,9 @@ plugins shadow the distribution ones:
                          several arguments run directly as argv, word
                          boundaries intact: capture "$dst" pg_dump -Fc -d "$db"
     copy_map FILE ROOT   manual .map: lines "source<TAB>relative-path" (# comments)
-    require NAME         loads NAME.sh from FROWN_PLUGINS (definitions only,
-                         never operations)
+    use NAME             loads NAME.sh from FROWN_PLUGINS (definition-only,
+                         never operations), once per process; resolves first
+                         match in FROWN_PLUGINS and validates NAME
 
 The runner calls `_fr_start` (shell options, traps, whole-run lock) before
 sourcing the profile; profiles never call it.
@@ -128,9 +130,9 @@ Execution:
 
 Structure:
 
-13. `require` loads definition-only modules; profiles never source the
-    library themselves: the runner sources lib, starts the run, then
-    sources the profile.
+13. `use` loads definition-only modules once per process and validates the
+    name; profiles never source the library themselves: the runner sources
+    lib, starts the run, then sources the profile.
 14. Multiple profiles = sequential processes (`frown run a && frown run b`);
     if they share a lock, children start with `FR_LOCK=none`.
 15. Core/module boundary: anything naming a tool, a service or a DB goes to
@@ -192,13 +194,45 @@ empty = local host, `docker exec -u postgres immich_postgres` = inside the
 container (pg_dump lives there, not on the host), `ssh host` = remote. The
 same one-primitive pattern fits sqlite, redis, mysql dumps.
 
+The docker plugin (`plugins/docker.sh`) knows only the `docker` CLI:
+
+    docker_stop CONTAINER
+    docker_start CONTAINER
+
+Both validate the container name and run `sudo -n <docker> stop|start
+CONTAINER` (no `sudo` in profiles). The container list, stop/start order and
+when to do it live in the profile.
+
+## Privileges
+
+The core and profiles run as the invoking user. Operations that need root are
+kept in plugin functions and authorized by a **root-owned** policy, never by
+the profile itself. Docker needs root and polkit does not cover it, so the
+policy is a sudoers allowlist with exact commands, e.g.
+`/etc/sudoers.d/frown` (mode 0440, edit with `visudo -f`):
+
+    claudio ALL=(root) NOPASSWD: /usr/bin/docker stop immich_server, /usr/bin/docker start immich_server
+
+List every container and verb you allow, and use the exact `docker` path from
+`command -v docker` (usually `/usr/bin/docker`). Do not allow a broad command
+like `/usr/bin/docker` or `docker *`: that is equivalent to root. Adding the
+user to the `docker` group is root-equivalent too. A broad
+`claudio ALL=(ALL) NOPASSWD: ALL` also works (simple for an admin) but does not
+restrict commands or containers; the security boundary is then the user
+account itself. `sudo -n` fails immediately when NOPASSWD is not available,
+instead of waiting for a password without a tty.
+
+Validation inside the plugin is only UX/defense in depth: plugins are
+user-writable. The security boundary is the root-owned sudoers rule.
+
 ## Status
 
-Implemented and verified: `bash test/smoke.sh` (47 checks, PASS) covers
+Implemented and verified: `bash test/smoke.sh` (PASS) covers
 copy/mirror/capture/copy_map, pre-flight thresholds with `--force`, the
-whole-run lock with race-free removal, `require`, the search-path
-resolution (first match wins, list dedup, samples never listed), and the
-runner (bin/frown: list/run/flags/exit codes, runner-owned lifecycle,
+whole-run lock with race-free removal, `use` (loading, idempotence, invalid
+names, missing plugins), the docker plugin with a fake `sudo`/`docker`, the
+search-path resolution (first match wins, list dedup, samples never listed),
+and the runner (bin/frown: list/run/flags/exit codes, runner-owned lifecycle,
 `--dest` removal, also through a symlink).
 `FR_RESUME` and `FR_RSYNC_OPTS` are untested paths.
 

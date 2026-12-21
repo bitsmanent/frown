@@ -48,11 +48,18 @@ _fr_start() {
     esac
 }
 
-require() {
+# use NAME: load NAME.sh from FROWN_PLUGINS (definition-only), once per process.
+use() {
+    local name=${1:-} f
+    [ -n "$name" ] || die "usage: use NAME"
+    [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || die "invalid plugin name: $name"
+    case " ${_FR_USED:-} " in
+        *" $name "*) return 0 ;;
+    esac
     [ -n "${FROWN_PLUGINS:-}" ] || die "FROWN_PLUGINS is not set"
-    local f
-    f=$(_fr_pick "$FROWN_PLUGINS" "$1" .sh) || die "module not found: $1"
+    f=$(_fr_pick "$FROWN_PLUGINS" "$name" .sh) || die "plugin not found: $name"
     . "$f"
+    _FR_USED="${_FR_USED:-}${_FR_USED:+ }$name"
 }
 
 # _fr_pick DIRLIST NAME EXT: first existing DIR/NAME.EXT in a colon-separated
